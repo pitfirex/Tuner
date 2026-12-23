@@ -26,6 +26,7 @@ input{width:4.5em}
 <div id="note">–</div>
 <div id="meter"><div id="needle"></div></div>
 <p id="msg" aria-live="polite">Press Start, then pluck one string.</p>
+<p>Mic level <meter id="level" min="0" max="1" value="0"></meter> <small id="state"></small></p>
 <div id="strings"></div>
 <p>Tap a string to lock onto it. Tap again for auto.</p>
 <button id="start">Start listening</button>
@@ -51,7 +52,7 @@ draw();
 // YIN pitch detection
 function detect(x,rate){
  let p=0;for(const v of x)p+=v*v;
- if(Math.sqrt(p/x.length)<0.008)return 0;
+ if(Math.sqrt(p/x.length)<0.001)return 0;
  const max=Math.floor(rate/45),min=Math.floor(rate/500),w=x.length-max,d=new Float32Array(max);
  let sum=0;d[0]=1;
  for(let t=1;t<max;t++){let s=0;for(let i=0;i<w;i++){const e=x[i]-x[i+t];s+=e*e}sum+=s;d[t]=sum?s*t/sum:1}
@@ -81,11 +82,11 @@ $("start").onclick=async()=>{
   ctx=new (window.AudioContext||window.webkitAudioContext)();ctx.resume();
   const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
   const an=ctx.createAnalyser();an.fftSize=8192;
-  ctx.createMediaStreamSource(stream).connect(an);
+  ctx.createMediaStreamSource(stream).connect(an);await ctx.resume();
   const buf=new Float32Array(an.fftSize);
   $("start").textContent="Listening (tap if it stops)";
   (function loop(t=0){
-   if(t-last>90){last=t;an.getFloatTimeDomainData(buf);const f=detect(buf,ctx.sampleRate);if(f)show(f)}
+   if(t-last>90){last=t;an.getFloatTimeDomainData(buf);let q=0;for(const v of buf)q+=v*v;$("level").value=Math.min(1,Math.sqrt(Math.sqrt(q/buf.length))*2);$("state").textContent="v2 "+ctx.state;const f=detect(buf,ctx.sampleRate);if(f)show(f)}
    requestAnimationFrame(loop);
   })();
  }catch(e){ctx=null;$("msg").textContent="Couldn’t use the microphone. Allow it in Settings, and open this page over https."}
