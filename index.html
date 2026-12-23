@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tuner">
+<title>Tuner</title>
+<style>
+:root{color-scheme:light dark;--bg:#e9eef2;--ink:#16202b;--line:#8796a5;--hit:#087f5b;--off:#b4530a}
+@media(prefers-color-scheme:dark){:root{--bg:#17202b;--ink:#edf2f7;--line:#64778a;--hit:#4fd6a4;--off:#ffb257}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px "Avenir Next",system-ui,sans-serif;text-align:center}
+main{max-width:430px;margin:auto;padding:calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom))}
+select,button,input{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:10px}
+select{width:100%}
+#note{font-size:110px;font-weight:700;line-height:1.1;margin-top:20px}
+#meter{position:relative;height:70px;border-bottom:2px solid var(--line);background:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px 10%) bottom/100% 14px no-repeat}
+#meter:after{content:"";position:absolute;left:50%;bottom:0;height:34px;border-left:2px solid var(--hit)}
+#needle{position:absolute;bottom:0;left:50%;width:4px;margin-left:-2px;height:64px;background:var(--off);transition:left .1s}
+#msg{min-height:3em}
+#strings{display:flex;gap:6px;margin:12px 0}
+#strings button{flex:1;padding:14px 0}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#start{width:100%;margin-bottom:16px}
+input{width:4.5em}
+</style></head><body><main>
+<select id="tuning" aria-label="Tuning"></select>
+<div id="note">–</div>
+<div id="meter"><div id="needle"></div></div>
+<p id="msg" aria-live="polite">Press Start, then pluck one string.</p>
+<div id="strings"></div>
+<p>Tap a string to lock onto it. Tap again for auto.</p>
+<button id="start">Start listening</button>
+<label>A4 = <input id="a4" type="number" min="420" max="460" value="440"> Hz</label>
+<p><a href="https://venmo.com/u/PitfireX" target="_blank" rel="noopener" style="display:inline-block;padding:12px;color:inherit">Donate on Venmo (@PitfireX)</a></p>
+</main>
+<script>
+const G={
+"Standard and down-tuned":{"E standard":"E2 A2 D3 G3 B3 E4","Eb standard":"D#2 G#2 C#3 F#3 A#3 D#4","D standard":"D2 G2 C3 F3 A3 D4","C# standard":"C#2 F#2 B2 E3 G#3 C#4","C standard":"C2 F2 A#2 D#3 G3 C4","B standard":"B1 E2 A2 D3 F#3 B3"},
+"Drop":{"Drop D":"D2 A2 D3 G3 B3 E4","Drop C# (Db)":"C#2 G#2 C#3 F#3 A#3 D#4","Drop C":"C2 G2 C3 F3 A3 D4","Drop B":"B1 F#2 B2 E3 G#3 C#4","Drop A# (Bb)":"A#1 F2 A#2 D#3 G3 C4","Drop A":"A1 E2 A2 D3 F#3 B3"},
+"Open and other":{"Open D":"D2 A2 D3 F#3 A3 D4","Open E":"E2 B2 E3 G#3 B3 E4","Open G":"D2 G2 D3 G3 B3 D4","Open C":"C2 G2 C3 G3 C4 E4","Open A":"E2 A2 E3 A3 C#4 E4","DADGAD":"D2 A2 D3 G3 A3 D4","Double drop D":"D2 A2 D3 G3 B3 D4","All fourths":"E2 A2 D3 G3 C4 F4"},
+"7-string":{"7-string standard":"B1 E2 A2 D3 G3 B3 E4","7-string drop A":"A1 E2 A2 D3 G3 B3 E4"}};
+const N=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+const $=id=>document.getElementById(id);
+const sel=$("tuning"),all={};
+for(const g in G){const o=document.createElement("optgroup");o.label=g;for(const t in G[g]){all[t]=G[g][t].split(" ");o.append(new Option(t))}sel.append(o)}
+let lock=null,hist=[],last=0;
+try{const s=localStorage.getItem("t");if(all[s])sel.value=s}catch(e){}
+const freq=n=>{const m=N.indexOf(n.slice(0,-1))+12*(+n.slice(-1)+1);return (+$("a4").value||440)*2**((m-69)/12)};
+function draw(){lock=null;hist=[];$("strings").replaceChildren(...all[sel.value].map((n,i)=>{const b=document.createElement("button");b.textContent=n.slice(0,-1);b.setAttribute("aria-pressed",false);b.onclick=()=>{lock=lock===i?null:i;hist=[];[...$("strings").children].forEach((c,j)=>c.setAttribute("aria-pressed",j===lock))};return b}))}
+sel.onchange=()=>{draw();try{localStorage.setItem("t",sel.value)}catch(e){}};
+draw();
+// YIN pitch detection
+function detect(x,rate){
+ let p=0;for(const v of x)p+=v*v;
+ if(Math.sqrt(p/x.length)<0.008)return 0;
+ const max=Math.floor(rate/45),min=Math.floor(rate/500),w=x.length-max,d=new Float32Array(max);
+ let sum=0;d[0]=1;
+ for(let t=1;t<max;t++){let s=0;for(let i=0;i<w;i++){const e=x[i]-x[i+t];s+=e*e}sum+=s;d[t]=sum?s*t/sum:1}
+ for(let t=min;t<max-1;t++)if(d[t]<0.15){
+  while(t<max-2&&d[t+1]<d[t])t++;
+  const a=d[t-1],b=d[t],c=d[t+1],k=a-2*b+c;
+  return rate/(t+(k?(a-c)/(2*k):0));
+ }
+ return 0;
+}
+function show(f){
+ hist.push(f);if(hist.length>5)hist.shift();
+ f=[...hist].sort((a,b)=>a-b)[hist.length>>1];
+ const list=all[sel.value],cents=n=>1200*Math.log2(f/freq(n));
+ let i=lock;
+ if(i===null){i=0;list.forEach((n,j)=>{if(Math.abs(cents(n))<Math.abs(cents(list[i])))i=j})}
+ const c=cents(list[i]),ok=Math.abs(c)<=5;
+ $("note").textContent=list[i].slice(0,-1);
+ $("needle").style.left=50+Math.max(-50,Math.min(50,c))+"%";
+ $("needle").style.background=$("note").style.color=ok?"var(--hit)":"var(--off)";
+ $("msg").textContent=(ok?"In tune":c<0?"Flat: tighten the string":"Sharp: loosen the string")+" ("+(c>0?"+":"")+Math.round(c)+" cents)";
+}
+let ctx;
+$("start").onclick=async()=>{
+ if(ctx){ctx.resume();return}
+ try{
+  ctx=new (window.AudioContext||window.webkitAudioContext)();ctx.resume();
+  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  const an=ctx.createAnalyser();an.fftSize=8192;
+  ctx.createMediaStreamSource(stream).connect(an);
+  const buf=new Float32Array(an.fftSize);
+  $("start").textContent="Listening (tap if it stops)";
+  (function loop(t=0){
+   if(t-last>90){last=t;an.getFloatTimeDomainData(buf);const f=detect(buf,ctx.sampleRate);if(f)show(f)}
+   requestAnimationFrame(loop);
+  })();
+ }catch(e){ctx=null;$("msg").textContent="Couldn’t use the microphone. Allow it in Settings, and open this page over https."}
+};
+</script></body></html>
