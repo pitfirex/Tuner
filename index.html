@@ -22,6 +22,7 @@ button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 #start{width:100%;margin-bottom:16px}
 input{width:4.5em}
 </style></head><body><main>
+<div id="mode" style="display:flex;gap:6px;margin-bottom:12px"><button style="flex:1">Acoustic</button><button style="flex:1">Electric</button></div>
 <select id="tuning" aria-label="Tuning"></select>
 <div id="note">–</div>
 <div id="meter"><div id="needle"></div></div>
@@ -43,7 +44,11 @@ const N=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
 const $=id=>document.getElementById(id);
 const sel=$("tuning"),all={};
 for(const g in G){const o=document.createElement("optgroup");o.label=g;for(const t in G[g]){all[t]=G[g][t].split(" ");o.append(new Option(t))}sel.append(o)}
-let lock=null,hist=[],last=0;
+let lock=null,hist=[],last=0,boost=1;
+function setMode(i){boost=i?1.4:1;[...$("mode").children].forEach((b,j)=>b.setAttribute("aria-pressed",i===j));try{localStorage.setItem("m",i)}catch(e){}}
+[...$("mode").children].forEach((b,i)=>b.onclick=()=>setMode(i));
+let m=0;try{m=+localStorage.getItem("m")||0}catch(e){}
+setMode(m);
 try{const s=localStorage.getItem("t");if(all[s])sel.value=s}catch(e){}
 const freq=n=>{const m=N.indexOf(n.slice(0,-1))+12*(+n.slice(-1)+1);return (+$("a4").value||440)*2**((m-69)/12)};
 function draw(){lock=null;hist=[];$("strings").replaceChildren(...all[sel.value].map((n,i)=>{const b=document.createElement("button");b.textContent=n.slice(0,-1);b.setAttribute("aria-pressed",false);b.onclick=()=>{lock=lock===i?null:i;hist=[];[...$("strings").children].forEach((c,j)=>c.setAttribute("aria-pressed",j===lock))};return b}))}
@@ -52,11 +57,11 @@ draw();
 // YIN pitch detection
 function detect(x,rate){
  let p=0;for(const v of x)p+=v*v;
- if(Math.sqrt(p/x.length)<0.001)return 0;
+ if(Math.sqrt(p/x.length)<0.001/boost)return 0;
  const max=Math.floor(rate/45),min=Math.floor(rate/500),w=x.length-max,d=new Float32Array(max);
  let sum=0;d[0]=1;
  for(let t=1;t<max;t++){let s=0;for(let i=0;i<w;i++){const e=x[i]-x[i+t];s+=e*e}sum+=s;d[t]=sum?s*t/sum:1}
- for(let t=min;t<max-1;t++)if(d[t]<0.15){
+ for(let t=min;t<max-1;t++)if(d[t]<0.15*boost){
   while(t<max-2&&d[t+1]<d[t])t++;
   const a=d[t-1],b=d[t],c=d[t+1],k=a-2*b+c;
   return rate/(t+(k?(a-c)/(2*k):0));
@@ -86,7 +91,7 @@ $("start").onclick=async()=>{
   const buf=new Float32Array(an.fftSize);
   $("start").textContent="Listening (tap if it stops)";
   (function loop(t=0){
-   if(t-last>90){last=t;an.getFloatTimeDomainData(buf);let q=0;for(const v of buf)q+=v*v;$("level").value=Math.min(1,Math.sqrt(Math.sqrt(q/buf.length))*2);$("state").textContent="v2 "+ctx.state;const f=detect(buf,ctx.sampleRate);if(f)show(f)}
+   if(t-last>90){last=t;an.getFloatTimeDomainData(buf);let q=0;for(const v of buf)q+=v*v;$("level").value=Math.min(1,Math.sqrt(Math.sqrt(q/buf.length))*2*boost);$("state").textContent="v3 "+ctx.state;const f=detect(buf,ctx.sampleRate);if(f)show(f)}
    requestAnimationFrame(loop);
   })();
  }catch(e){ctx=null;$("msg").textContent="Couldn’t use the microphone. Allow it in Settings, and open this page over https."}
